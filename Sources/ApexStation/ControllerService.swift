@@ -118,17 +118,23 @@ final class ControllerService {
 
     /// The helper runs while the Apex 5 is on the cable and the setting is on.
     private func updatePad() {
-        let want = xboxForGames && connected && info != nil && info?.connection != .wireless
+        // The 2.4 GHz receiver exposes its game input through the vendor HID stream,
+        // not the cable's standard XInput USB interface. Feed that stream to ApexPad
+        // without opening interface 0 through XInputPipe.
+        let wireless = info?.connection == .wireless
+        let want = xboxForGames && connected && info != nil
         if want { virtualPad.start() } else { virtualPad.stop() }
-        xinput.setWanted(windowShown || want)
+        xinput.setWanted(!wireless && (windowShown || want))
     }
 
     private func padStatusChanged(_ status: VirtualPad.Status) {
         padStatus = status
         Log.usb.notice("xbox controller for games: \(String(describing: status), privacy: .public)")
         Task {
-            // So games don't see the Apex 5 twice, Steam and SDL stop seeing it directly while
-            // the Xbox controller is up (unless the app is holding it right now).
+            // On the cable, hide the direct controller while the virtual Xbox pad is active.
+            // In 2.4 GHz mode the vendor HID stream is the virtual pad's input source, so
+            // keep third-party input enabled and do not switch that stream off.
+            guard info?.connection != .wireless else { return }
             if status == .on, !held { await setThirdParty(false) }
             if status != .on, status != .starting { await setThirdParty(true) }
         }
